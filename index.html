@@ -121,10 +121,13 @@ main { max-width: 960px; margin: 0 auto; padding: 24px 16px 80px; }
   padding: 3px 9px; border-radius: 99px; letter-spacing: .03em;
   text-transform: uppercase;
 }
-.badge-pendiente { background: var(--surface2); color: var(--text3); }
-.badge-con_nota  { background: var(--green-bg); color: var(--green); }
+.badge-pendiente   { background: var(--surface2); color: var(--text3); }
+.badge-con_nota    { background: var(--green-bg); color: var(--green); }
 .badge-convalidada { background: var(--blue-bg); color: var(--blue); }
-.badge-optativa  { background: var(--yellow-bg); color: var(--yellow); font-size:.6rem; }
+.badge-en_curso    { background: var(--yellow-bg); color: var(--yellow); }
+.badge-completada  { background: var(--green-bg); color: var(--green); }
+.badge-optativa    { background: var(--yellow-bg); color: var(--yellow); font-size:.6rem; }
+.badge-fct         { background: rgba(167,139,250,.15); color: var(--accent2); font-size:.6rem; }
 
 .subject-meta {
   display: flex; align-items: center; gap: 12px;
@@ -382,6 +385,7 @@ const ASIGNATURAS = [
   { id: "empleabilidad",   nombre: "Empleabilidad II",                                n: 3, optativa: false },
   { id: "python",          nombre: "Python",                                          n: 1, optativa: true  },
   { id: "posicionamiento", nombre: "Posicionamiento y Optimización Web",              n: 1, optativa: true  },
+  { id: "fct",             nombre: "FCT — Formación en Centro de Trabajo",            n: 0, optativa: false, soloEstado: true },
 ];
 
 // ═══════════════════════════════════════════════════════
@@ -401,12 +405,11 @@ function initState() {
       state[a.id] = {
         estado: "pendiente",
         notaExamen: null,
-        entregables: Array.from({ length: a.n }, (_, i) => ({
+        entregables: a.soloEstado ? [] : Array.from({ length: a.n }, (_, i) => ({
           id: i + 1, entregado: false, nota: null
         }))
       };
     }
-    // Retrocompatibilidad: añadir notaExamen si falta
     if (!("notaExamen" in state[a.id])) state[a.id].notaExamen = null;
   });
   save();
@@ -487,12 +490,31 @@ function renderApp() {
 
 function renderCard(a) {
   const s = state[a.id];
+  const isOpen = openCards.has(a.id);
+
+  // FCT — solo estado
+  if (a.soloEstado) {
+    const fctLabels = { pendiente: "Pendiente", en_curso: "En curso", completada: "Completada" };
+    const label = fctLabels[s.estado] || "Pendiente";
+    return `
+    <div class="subject-card${isOpen ? " open" : ""}" id="card-${a.id}">
+      <div class="subject-header" data-id="${a.id}">
+        <div class="subject-name">${a.nombre}</div>
+        <span class="badge badge-fct">Prácticas</span>
+        <span class="badge badge-${s.estado}">${label}</span>
+        <div class="subject-nota-final" style="color:var(--text3)">—</div>
+        <div class="chevron">▾</div>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" style="width:${s.estado === 'completada' ? 100 : s.estado === 'en_curso' ? 50 : 0}%"></div></div>
+      ${isOpen ? renderFCTDetail(a) : ""}
+    </div>`;
+  }
+
   const media = mediaEntregables(a.id);
   const nf = notaFinal(a.id);
   const entregados = s.entregables.filter(e => e.entregado).length;
   const total = s.entregables.length;
   const pct = total ? entregados / total * 100 : 0;
-  const isOpen = openCards.has(a.id);
   const convalidada = s.estado === "convalidada";
 
   const estadoBadge = `<span class="badge badge-${s.estado}">${s.estado === "pendiente" ? "Pendiente" : s.estado === "con_nota" ? "Con nota" : "Convalidada"}</span>`;
@@ -516,6 +538,29 @@ function renderCard(a) {
     </div>
     <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
     ${isOpen ? renderDetail(a) : ""}
+  </div>`;
+}
+
+function renderFCTDetail(a) {
+  const s = state[a.id];
+  const estados = [
+    { id: "pendiente",  label: "Pendiente",  desc: "Todavía no has empezado las prácticas" },
+    { id: "en_curso",   label: "En curso",   desc: "Actualmente realizando las prácticas" },
+    { id: "completada", label: "Completada", desc: "Prácticas finalizadas con éxito" },
+  ];
+  return `
+  <div class="subject-detail">
+    <div style="margin-bottom:12px;font-size:.82rem;color:var(--text2)">Selecciona el estado actual de tus prácticas:</div>
+    <div class="estado-row">
+      ${estados.map(e => `
+        <button class="estado-btn${s.estado === e.id ? ` active-${e.id === 'en_curso' ? 'con_nota' : e.id}` : ""}"
+          data-asig="${a.id}" data-estado="${e.id}" data-fct="1">
+          ${e.label}
+        </button>`).join("")}
+    </div>
+    <div style="margin-top:8px;padding:10px 14px;background:var(--surface2);border-radius:var(--radius-sm);font-size:.82rem;color:var(--text2)">
+      ${estados.find(e => e.id === s.estado)?.desc || ""}
+    </div>
   </div>`;
 }
 
@@ -614,7 +659,7 @@ function attachCardEvents(a) {
 
   if (!openCards.has(a.id)) return;
 
-  // Estado buttons
+  // Estado buttons (normales y FCT)
   document.querySelectorAll(`#card-${a.id} .estado-btn`).forEach(btn => {
     btn.addEventListener("click", e => {
       e.stopPropagation();
